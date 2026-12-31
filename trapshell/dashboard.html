@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrapShell</title>
+<style>
+:root { color-scheme: light dark; --bg: #f6f6f3; --panel: #fff; --ink: #1c2321; --soft: #5d6864; --line: #dcdfda; --mark: #0f766e; --hot: #b42318; --screen: #14201d; --text: #d7e4df; --typed: #7fe0c8;
+  --body: system-ui, "Segoe UI", sans-serif; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+@media (prefers-color-scheme: dark) { :root { --bg: #101614; --panel: #18211e; --ink: #e6ece9; --soft: #9aa8a2; --line: #2b3733; --mark: #5fd3bd; --hot: #ff9a8d; --screen: #0a100e; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--body); }
+main { max-width: 1320px; margin: 0 auto; padding: 24px 20px 60px; }
+h1 { font-size: 24px; margin: 0; } h2 { font-size: 16px; margin: 0 0 10px; }
+.note { color: var(--soft); margin: 2px 0 20px; }
+.numbers { display: flex; flex-wrap: wrap; gap: 10px 40px; margin-bottom: 20px; }
+.numbers b { display: block; font-size: 28px; line-height: 1.15; font-variant-numeric: tabular-nums; } .numbers span { color: var(--soft); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
+.link { border-color: var(--hot); margin: 0 0 16px; overflow-wrap: anywhere; }
+.split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; align-items: start; }
+.side { display: grid; gap: 16px; }
+.visit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 9px 8px; font: inherit; color: inherit; cursor: pointer; }
+.visit:hover { background: var(--bg); } .visit[aria-current=true] { background: var(--bg); box-shadow: inset 3px 0 var(--mark); }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+.visit small { color: var(--soft); } .visit i { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; } .hot { color: var(--hot); font-weight: 600; }
+.address { font-family: var(--mono); overflow-wrap: anywhere; }
+.screen { background: var(--screen); color: var(--text); font: 13px/1.5 var(--mono); padding: 14px; border-radius: 6px; margin: 0; max-height: 560px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.typed { color: var(--typed); }
+ul { list-style: none; margin: 0; padding: 0; } li { padding: 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } li:first-child { border: 0; }
+li code { font: 13px var(--mono); color: var(--soft); display: block; }
+.bar { display: grid; grid-template-columns: 90px minmax(0, 1fr) 30px; gap: 10px; align-items: center; }
+.bar div { min-width: 0; } .bar u { display: block; height: 5px; background: var(--mark); border-radius: 0 3px 3px 0; margin-top: 2px; } .bar b { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { .split { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>TrapShell</h1>
+  <p class="note" id="note">Loading the recorded visits</p>
+  <div class="numbers" id="numbers"></div>
+  <div id="links"></div>
+  <div class="split">
+    <div class="side">
+      <section class="panel"><h2>Visits, with a danger score up to 100</h2><div id="visits"></div></section>
+      <section class="panel"><h2>Techniques (MITRE ATT&amp;CK), by number of visits</h2><ul id="techniques"></ul></section>
+    </div>
+    <div class="side">
+      <section class="panel"><h2 id="who">Recording</h2><pre class="screen" id="screen" tabindex="0"></pre></section>
+      <section class="panel"><h2>What the recording shows</h2><ul id="proof"></ul></section>
+    </div>
+  </div>
+</main>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script>
+const $ = id => document.getElementById(id)
+// textContent only: what attackers type must never become HTML
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e }
+let chosen = null, last = ""
+
+function show(v) {
+  chosen = v.id
+  for (const b of $("visits").children) b.setAttribute("aria-current", b.dataset.id == v.id)
+  $("who").textContent = `Recording of ${v.ip}`
+  const s = $("screen"); s.replaceChildren()
+  for (const l of v.logins) s.append(`login: ${l.user}  password: ${l.password}  ${l.ok ? "let in" : "refused"}\n`)
+  for (const c of v.commands) s.append(el("span", `\n${c.cwd} > ${c.line}\n`, "typed"), c.output, c.source === "model" ? "[answered by the model]\n" : "")
+  const p = $("proof"); p.replaceChildren()
+  for (const t of v.techniques) { const li = el("li", `${t.id} ${t.name}`); li.append(el("code", t.proof)); p.append(li) }
+  for (const u of [...v.urls, ...v.hosts]) p.append(el("li", `Address to check: ${u.replaceAll(".", "[.]").replace(/^http/, "hxxp")}`))
+  if (!p.children.length) p.append(el("li", "Nothing but a knock on the door"))
+}
+
+function draw({summary: s, visits}) {
+  const local = visits.length && visits.every(v => v.ip.startsWith("127."))
+  $("note").textContent = local ? "Practice attacks from this computer, no real attackers" : "Recorded attackers. The server they saw does not exist."
+  $("numbers").replaceChildren(...[["visits", s.visits], ["addresses", s.addresses], ["got inside", s.inside], ["logins tried", s.logins], ["commands", s.commands]].map(([n, v]) => { const d = el("div"); d.append(el("b", v), el("span", n)); return d }))
+  $("links").replaceChildren(...s.stolen.map(t => el("p", `Connected: the password planted for ${t.from} was used by ${t.ip} as "${t.user}".`, "panel link")),
+    ...s.campaigns.map(c => el("p", `Same script from ${c.addresses.length} addresses: ${c.addresses.slice(0, 8).join(", ")}`, "panel link")))
+  $("visits").replaceChildren(...visits.map(v => {
+    const b = el("button", undefined, "visit"); b.dataset.id = v.id
+    b.append(el("span", v.ip, "address"), el("i", v.score, v.score >= 50 ? "hot" : ""), el("small", `${v.kind}, ${v.commands.length} commands${v.hands === "unknown" ? "" : `, typed by a ${v.hands}`}`), el("small", new Date(v.started * 1000).toLocaleString([], {dateStyle: "short", timeStyle: "short"})))
+    b.onclick = () => show(v); return b }))
+  const most = Math.max(1, ...s.techniques.map(t => t.visits))
+  $("techniques").replaceChildren(...s.techniques.map(t => { const li = el("li", undefined, "bar"), d = el("div", t.name), u = el("u"); u.style.width = `${100 * t.visits / most}%`; d.append(u); li.append(el("span", t.id), d, el("b", t.visits)); return li }))
+  const now = visits.find(v => v.id === chosen) || visits.reduce((a, b) => b.score > a.score ? b : a, visits[0])
+  if (now) show(now); else $("note").textContent = "No visits yet"
+}
+
+async function load() {
+  try {
+    const text = await (await fetch("/api")).text()
+    if (text !== last) { draw(JSON.parse(text)); last = text }  // an unchanged page keeps its scroll position
+  } catch { $("note").textContent = "The recording cannot be read right now, trying again" }
+}
+load(); setInterval(load, 5000)
+</script>
+</body>
+</html>

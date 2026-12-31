@@ -1,0 +1,4 @@
+trap.db*
+*.key
+__pycache__/
+.pytest_cache/
